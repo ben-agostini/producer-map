@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>the map — producer skill constellation</title>
+<style>
+  :root{
+    --bg:#0a0e12;
+    --panel:#10171f;
+    --panel-2:#141d27;
+    --ice:#7fd8ff;
+    --ice-dim:#3f6b80;
+    --text:#c9d6df;
+    --muted:#6b7a86;
+    --line:#2a3540;
+    --violet:#9d8cff;
+    --mint:#7fffc9;
+    --gold:#ffd88a;
+    --rose:#ff9db8;
+    --state0:#2a3540;
+    --state1:#5a89a3;
+    --state2:#7fd8ff;
+    --mono:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{background:var(--bg);color:var(--text);font-family:var(--sans);overflow-x:hidden}
+  body::after{
+    content:"";position:fixed;inset:0;pointer-events:none;opacity:.05;z-index:99;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+  }
+
+  header{padding:28px 20px 10px;max-width:1240px;margin:0 auto}
+  .brand{font-family:var(--mono);font-weight:800;font-size:clamp(30px,6vw,52px);letter-spacing:-.04em;color:#e8f4fb;line-height:1}
+  .brand .accent{color:var(--ice)}
+  .sub{font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:10px;letter-spacing:.06em;line-height:1.7;max-width:60ch}
+  .sub em{color:var(--ice);font-style:normal}
+
+  .hud{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0 4px;font-family:var(--mono);font-size:11px}
+  .hud .count{color:#e8f4fb;font-weight:800;font-size:13px}
+  .hud .count b{color:var(--ice)}
+  .legend{display:flex;gap:14px;color:var(--muted);flex-wrap:wrap}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block;border:1.5px solid var(--state1)}
+  .dot.s0{background:transparent;border-color:var(--state0)}
+  .dot.s1{background:linear-gradient(90deg,var(--state1) 50%,transparent 50%);border-color:var(--state1)}
+  .dot.s2{background:var(--state2);border-color:var(--state2);box-shadow:0 0 8px rgba(127,216,255,.5)}
+
+  .map-wrap{max-width:1240px;margin:8px auto 0;padding:0 8px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .map-inner{min-width:1080px;position:relative}
+  svg{display:block;width:100%;height:auto}
+
+  .edge{stroke:var(--line);stroke-width:1.2;fill:none;transition:stroke .25s,opacity .25s}
+  .edge.lit{stroke:var(--ice);stroke-width:1.8;opacity:1;filter:drop-shadow(0 0 4px rgba(127,216,255,.6))}
+  .edge.dim{opacity:.25}
+
+  .node{cursor:pointer}
+  .node circle.core{transition:all .2s}
+  .node text{font-family:var(--mono);font-size:11.5px;fill:var(--text);pointer-events:none;letter-spacing:.02em}
+  .node .cl-tag{font-size:8.5px;fill:var(--muted);letter-spacing:.12em}
+  .node.selected circle.core{stroke:#fff;stroke-width:2}
+  .node.dim{opacity:.3}
+  .region-label{font-family:var(--mono);font-weight:800;font-size:13px;letter-spacing:.28em;opacity:.45;pointer-events:none}
+
+  /* detail panel */
+  .panel{
+    position:fixed;z-index:50;background:var(--panel);border:1px solid var(--line);
+    box-shadow:0 -8px 40px rgba(0,0,0,.6);
+    transition:transform .3s cubic-bezier(.2,.9,.3,1);
+  }
+  @media (min-width:900px){
+    .panel{top:0;right:0;height:100vh;width:400px;transform:translateX(105%);border-left:1px solid var(--line);overflow-y:auto}
+    .panel.open{transform:translateX(0)}
+  }
+  @media (max-width:899px){
+    .panel{left:0;right:0;bottom:0;max-height:72vh;transform:translateY(105%);border-radius:16px 16px 0 0;overflow-y:auto}
+    .panel.open{transform:translateY(0)}
+  }
+  .panel-inner{padding:22px 22px 30px}
+  .p-cluster{font-family:var(--mono);font-size:10px;letter-spacing:.25em;margin-bottom:8px}
+  .p-title{font-family:var(--mono);font-weight:800;font-size:24px;letter-spacing:-.02em;color:#e8f4fb;margin-bottom:14px}
+  .p-blurb{font-size:14.5px;line-height:1.65;color:var(--text);margin-bottom:8px}
+  .p-why{font-size:13.5px;line-height:1.6;color:var(--muted);margin-bottom:18px;border-left:2px solid var(--ice-dim);padding-left:12px}
+  .p-why b{color:var(--ice);font-weight:600}
+  .p-section{font-family:var(--mono);font-size:10px;letter-spacing:.25em;color:var(--muted);margin:18px 0 8px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    font-family:var(--mono);font-size:11px;color:var(--ice);background:rgba(127,216,255,.07);
+    border:1px solid var(--ice-dim);padding:6px 10px;border-radius:999px;cursor:pointer;transition:background .15s
+  }
+  .chip:hover{background:rgba(127,216,255,.16)}
+  .states{display:flex;gap:8px;margin-top:6px}
+  .state-btn{
+    flex:1;font-family:var(--mono);font-size:11px;padding:10px 4px;border-radius:8px;cursor:pointer;
+    background:var(--panel-2);border:1px solid var(--line);color:var(--muted);transition:all .15s;letter-spacing:.04em
+  }
+  .state-btn.active{color:#0a0e12;font-weight:800}
+  .state-btn.active.s0{background:var(--state0);color:var(--text);border-color:var(--state0)}
+  .state-btn.active.s1{background:var(--state1);border-color:var(--state1)}
+  .state-btn.active.s2{background:var(--state2);border-color:var(--state2);box-shadow:0 0 14px rgba(127,216,255,.4)}
+  .close-btn{
+    position:absolute;top:12px;right:14px;background:none;border:1px solid var(--line);color:var(--muted);
+    font-family:var(--mono);font-size:12px;width:30px;height:30px;border-radius:8px;cursor:pointer
+  }
+
+  .starter,.saveload{max-width:1240px;margin:28px auto 0;padding:0 20px}
+  .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px 22px}
+  .box h2{font-family:var(--mono);font-weight:800;font-size:15px;letter-spacing:.06em;color:#e8f4fb;margin-bottom:10px}
+  .box h2 .accent{color:var(--ice)}
+  .box p{font-size:13.5px;line-height:1.7;color:var(--muted)}
+  .box p b{color:var(--text);font-weight:600}
+  .starter-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .saveload{margin-bottom:40px}
+  .sl-row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .sl-row input{
+    flex:1;min-width:180px;background:var(--panel-2);border:1px solid var(--line);color:var(--text);
+    font-family:var(--mono);font-size:12px;padding:10px 12px;border-radius:8px
+  }
+  .sl-row button{
+    background:rgba(127,216,255,.1);border:1px solid var(--ice-dim);color:var(--ice);
+    font-family:var(--mono);font-size:12px;padding:10px 16px;border-radius:8px;cursor:pointer
+  }
+  .sl-row button:hover{background:rgba(127,216,255,.2)}
+  .sl-msg{font-family:var(--mono);font-size:11px;color:var(--mint);margin-top:8px;min-height:14px}
+
+  footer{max-width:1240px;margin:0 auto;padding:10px 20px 60px;font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:.04em;line-height:1.8}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">the map<span class="accent">_</span></div>
+  <div class="sub">
+    a producer skill constellation // there's no A→B→C in this. it's a web. every node you light up makes the ones
+    connected to it easier. tap a node to see <em>what it is</em>, <em>why it hits</em>, and <em>what it unlocks</em>.
+    mark where you're at. no theory-brain, no choir-boy energy — just the actual moves.
+  </div>
+  <div class="hud">
+    <div class="count"><b id="litCount">0</b>/<span id="totalCount">0</span> lit</div>
+    <div class="legend">
+      <span><span class="dot s0"></span>not yet</span>
+      <span><span class="dot s1"></span>exploring</span>
+      <span><span class="dot s2"></span>lit</span>
+    </div>
+  </div>
+</header>
+
+<div class="map-wrap">
+  <div class="map-inner">
+    <svg id="map" viewBox="0 0 1200 920" role="img" aria-label="Skill map of music production topics"></svg>
+  </div>
+</div>
+
+<div class="starter">
+  <div class="box">
+    <h2>if you're starting from zero<span class="accent"> // first lights</span></h2>
+    <p>
+      not a curriculum — just the nodes with the most connections coming off them. light these first and
+      the rest of the web starts making sense on its own:
+      <b>piano roll</b> → <b>drums &amp; groove</b> → <b>808s &amp; bass</b> → <b>sound selection</b> → <b>song structure</b>.
+      after that, follow whatever line pulls you. that's the whole point.
+    </p>
+    <div class="starter-chips chips" id="starterChips"></div>
+  </div>
+</div>
+
+<div class="saveload">
+  <div class="box">
+    <h2>save your progress<span class="accent"> // code</span></h2>
+    <p>this page doesn't remember you between visits, so your progress lives in a little code. copy it somewhere (notes app, whatever), paste it back next time.</p>
+    <div class="sl-row">
+      <input id="codeField" spellcheck="false" placeholder="your progress code appears here">
+      <button id="copyBtn">copy</button>
+      <button id="loadBtn">load</button>
+    </div>
+    <div class="sl-msg" id="slMsg"></div>
+  </div>
+</div>
+
+<footer>
+  built by jad3d // the answer to "i don't know what i don't know" is a map, not a syllabus.<br>
+  everything's connected. every level-up is small, fun, and unlocks two more. run it.
+</footer>
+
+<div class="panel" id="panel">
+  <button class="close-btn" id="closeBtn" aria-label="Close">×</button>
+  <div class="panel-inner" id="panelInner"></div>
+</div>
+
+<script>
+const CLUSTERS = {
+  daw:    {name:"DAW CORE",   color:"#7fd8ff"},
+  sound:  {name:"SOUND",      color:"#9d8cff"},
+  beat:   {name:"BEATMAKING", color:"#7fffc9"},
+  rec:    {name:"RECORDING",  color:"#ffd88a"},
+  vox:    {name:"VOCALS",     color:"#ff9db8"},
+  mix:    {name:"MIXING",     color:"#7fd8ff"},
+  ears:   {name:"EARS",       color:"#c9d6df"},
+  finish: {name:"FINISHING",  color:"#9d8cff"},
+};
+
+const NODES = [
+// ---- DAW CORE (center-left) ----
+{id:"piano-roll", c:"daw", x:330, y:400, label:"piano roll",
+ blurb:"Getting fast and comfortable drawing, moving, and shaping notes. Ghost channels, chopping, sliding notes, humanizing velocity — the piano roll is where ideas become sound.",
+ why:"Every melody, 808 line, and chord you'll ever make lives here. Speed in the piano roll = ideas don't die while you fight the tool.",
+ unlocks:["melody-vibes","drums-groove","808s"]},
+{id:"playlist", c:"daw", x:250, y:490, label:"playlist / arranging",
+ blurb:"Working the playlist view: patterns vs. audio, painting sections, splitting clips, building a full song timeline instead of an 8-bar loop.",
+ why:"The gap between 'people who make loops' and 'people who make songs' is literally this one skill.",
+ unlocks:["structure"]},
+{id:"mixer-routing", c:"daw", x:300, y:580, label:"mixer & routing",
+ blurb:"Knowing how signal flows: channels into mixer tracks, tracks into buses, sends vs. inserts. Where the audio actually goes and in what order.",
+ why:"Once routing clicks, half of mixing stops being mysterious. It's plumbing — and plumbing is learnable.",
+ unlocks:["buses","sidechain"]},
+{id:"automation", c:"daw", x:410, y:530, label:"automation",
+ blurb:"Making parameters move over time — volume rides, filter sweeps, throwing a delay on one word, pitch risers. Automation clips are how static beats become alive.",
+ why:"The difference between a beat that sits there and one that breathes is almost always movement.",
+ unlocks:["vocal-fx","structure"]},
+{id:"workflow", c:"daw", x:200, y:390, label:"speed & shortcuts",
+ blurb:"Hotkeys, templates, default chains, organizing your sounds. Removing every bit of friction between hearing something in your head and getting it down.",
+ why:"Inspiration has a shelf life of like 90 seconds. Workflow speed is how you catch it before it expires.",
+ unlocks:["piano-roll","playlist"]},
+
+// ---- SOUND (top-left) ----
+{id:"sound-selection", c:"sound", x:280, y:170, label:"sound selection",
+ blurb:"Picking sounds that already slap before any processing. The right 808, the right pluck, the right texture for the vibe you're chasing.",
+ why:"A great sound with zero mixing beats a mid sound with an hour of plugins. This is 60% of a beat's quality decided in 5 seconds.",
+ unlocks:["layering","deconstruction"]},
+{id:"layering", c:"sound", x:410, y:130, label:"layering",
+ blurb:"Stacking sounds to build one bigger sound — two snares, a pluck plus a bell, a sub under a distorted 808. Making layers act like one instrument.",
+ why:"That 'huge' sound in your reference tracks is almost never one sound. It's three, sitting together right.",
+ unlocks:["eq","width"]},
+{id:"presets-design", c:"sound", x:170, y:110, label:"presets → sound design",
+ blurb:"Starting from presets, then learning to tweak them — filter, envelope, unison, effects — until you can bend any patch toward your sound. Full synthesis comes later, if ever.",
+ why:"You don't need to build synths from scratch. You need to be able to take 'close' and make it 'exactly.'",
+ unlocks:["sound-selection"]},
+
+// ---- BEATMAKING (center) ----
+{id:"drums-groove", c:"beat", x:560, y:290, label:"drums & groove",
+ blurb:"Patterns, swing, velocity, hi-hat rolls, where the snare actually feels right. Groove is micro-decisions — what you leave out matters as much as what you put in.",
+ why:"Groove is the part people's bodies respond to before their brains do. It can't be faked with mixing.",
+ unlocks:["sidechain","structure"]},
+{id:"808s", c:"beat", x:610, y:400, label:"808s & bass",
+ blurb:"Tuning 808s to key, glides, note length, when to distort, how the 808 and kick share space. The low end is its own instrument, not just 'the boom.'",
+ why:"In melodic rap and rage, the 808 IS the harmony half the time. An out-of-key 808 poisons everything above it.",
+ unlocks:["sidechain","melody-vibes","eq"]},
+{id:"melody-vibes", c:"beat", x:530, y:180, label:"melody & chords (by ear)",
+ blurb:"Writing melodies and chord movement by feel — humming into the piano roll, scale highlighting as training wheels, stealing shapes (not notes) from songs you love. Zero sheet music required.",
+ why:"This is the 'knowing English' part of your friend's analogy — except you learn it like a first language: by ear, by imitation, by vibes.",
+ unlocks:["structure","layering"]},
+{id:"structure", c:"beat", x:680, y:250, label:"song structure & energy",
+ blurb:"Intros, hooks, verses, switch-ups — and the energy curve underneath them. What drops out, what comes in, where the moment of relief or explosion lands.",
+ why:"Listeners don't hear 'arrangement.' They feel 'this song goes somewhere' vs. 'this got boring at 0:45.'",
+ unlocks:["release","automation"]},
+
+// ---- RECORDING (bottom-left) ----
+{id:"gain-staging", c:"rec", x:280, y:720, label:"gain staging",
+ blurb:"Healthy levels at every step: input gain on the interface, headroom on channels, not slamming red anywhere. Quiet-ish and clean beats hot and crunchy.",
+ why:"Every plugin downstream behaves better with proper levels going in. This is the invisible skill that makes everything else easier.",
+ unlocks:["compression","eq"]},
+{id:"mic-performance", c:"rec", x:400, y:770, label:"mic technique & takes",
+ blurb:"Distance, angle, breath control, energy on the take. Recording multiple full passes instead of punching in every word. Performance is captured, not created in the mix.",
+ why:"You cannot mix in confidence. A take with real energy through a decent chain beats a flat take through a perfect one, every time.",
+ unlocks:["comping","stacks"]},
+{id:"comping", c:"rec", x:520, y:730, label:"comping",
+ blurb:"Recording several takes and assembling the best moments into one master take. The pros' dirty secret: almost nothing you hear is one continuous performance.",
+ why:"Comping is how you get takes that feel effortless — because you got to choose the best version of every line.",
+ unlocks:["stacks"]},
+
+// ---- VOCALS (bottom-center) ----
+{id:"tuning", c:"vox", x:640, y:660, label:"tuning as an instrument",
+ blurb:"Auto-Tune not as correction but as sound design — retune speed, key setting, riding the artifact on purpose. Carti, Juice, all of it: the tune is part of the voice.",
+ why:"In this genre lane, tuning isn't hiding a flaw. It's a texture choice as important as your 808 selection.",
+ unlocks:["melody-vibes","vocal-fx"]},
+{id:"stacks", c:"vox", x:700, y:770, label:"doubles, stacks & harmonies",
+ blurb:"Doubling your lead, stacking hook layers, panning doubles wide, finding simple harmonies by singing along with your own take. Fullness comes from performance layers, not just plugins.",
+ why:"That 'huge hook' sound is arrangement of voices. This connects straight to your less-is-more mix realization — full source, lighter processing.",
+ unlocks:["width","eq"]},
+{id:"adlibs", c:"vox", x:800, y:710, label:"ad-libs",
+ blurb:"The texture layer: responses, tags, breaths, screams, one-word echoes. Where they sit in the stereo field and how loud they ride under the lead.",
+ why:"Ad-libs are 20% of the energy of a modern rap record. A dry verse with great ad-libs feels finished; a stacked verse with none feels empty.",
+ unlocks:["vocal-fx","width"]},
+{id:"vocal-fx", c:"vox", x:760, y:590, label:"vocal fx (throws & verbs)",
+ blurb:"Delay throws on last words, reverb as a place the vocal lives, telephone filters, pitch drops. Effects as ear candy and as emotion, ideally on sends so you can automate them.",
+ why:"FX moments are what make people run a track back. They're cheap to do and huge in impact once your send architecture exists.",
+ unlocks:["space","automation"]},
+
+// ---- MIXING (right) ----
+{id:"eq", c:"mix", x:900, y:290, label:"eq",
+ blurb:"Carving space: cutting mud, taming harshness, making two sounds stop fighting. Mostly subtractive, mostly small moves, always with your ears not your eyes.",
+ why:"EQ is the number one answer to 'why does my mix sound cloudy.' Every element clashing = two EQ moves away from clean.",
+ unlocks:["space","compression"]},
+{id:"compression", c:"mix", x:990, y:380, label:"compression",
+ blurb:"Controlling dynamics: attack and release as the two knobs that matter, ratio as intensity. Levelling a vocal, gluing a bus, adding punch to drums — three different jobs, one tool.",
+ why:"Compression is the most 'you don't know what you don't know' topic in mixing. Once attack/release clicks, half your plugin folder makes sense.",
+ unlocks:["saturation","sidechain"]},
+{id:"saturation", c:"mix", x:1080, y:300, label:"saturation",
+ blurb:"Gentle distortion that adds harmonics — warmth, presence, perceived loudness without more volume. Tape, tube, console color; a little on many things beats a lot on one.",
+ why:"Saturation is why 'their vocals sound expensive and mine sound thin' — presence lives in harmonics, not volume.",
+ unlocks:["loudness"]},
+{id:"space", c:"mix", x:880, y:450, label:"reverb & delay as space",
+ blurb:"Building the room the song happens in: short verbs for body, long verbs for distance, delays for width and depth. On sends, EQ'd, ducked so they don't wash the vocal.",
+ why:"Depth (front-to-back) is the dimension most beginner mixes are missing. Space is how a mix stops being flat.",
+ unlocks:["buses","width"]},
+{id:"width", c:"mix", x:1010, y:500, label:"stereo width",
+ blurb:"What's mono (kick, 808, lead vocal), what's wide (doubles, pads, ad-libs, verbs), and why the middle needs to stay clean. Panning as arrangement.",
+ why:"Wide records aren't 'widened' — they're arranged wide with a strong mono core. Free upgrade once you see it.",
+ unlocks:["loudness"]},
+{id:"sidechain", c:"mix", x:830, y:360, label:"sidechain & ducking",
+ blurb:"Making elements move out of each other's way automatically: 808 ducking for the kick, beat dipping slightly for the vocal, verbs ducking under the lead.",
+ why:"This is the pumping, breathing quality in modern rap and rage production. Also the fix for 'kick and 808 turning to mud.'",
+ unlocks:["buses"]},
+{id:"buses", c:"mix", x:930, y:560, label:"buses & sends",
+ blurb:"Grouping tracks into buses (drums, music, vocals), effects on send/aux tracks instead of every insert. Process groups, not 40 individual channels.",
+ why:"You already found this one: proper send/aux architecture is the 'less is more' unlock. It makes mixes consistent AND faster.",
+ unlocks:["space","loudness"]},
+
+// ---- EARS (top-right) ----
+{id:"deconstruction", c:"ears", x:730, y:120, label:"active listening",
+ blurb:"Listening to songs you love like a mechanic: what's the drum pattern, how many vocal layers, where's the switch-up, what's wide vs. mono. Reverse-engineering the sauce.",
+ why:"This is the closest thing to a cheat code. Every song you love is a free lesson if you listen like a producer instead of a fan.",
+ unlocks:["sound-selection","structure","referencing"]},
+{id:"referencing", c:"ears", x:880, y:160, label:"reference tracks & a/b",
+ blurb:"Pulling a pro track into your session at matched volume and A/B-ing against your mix. Not to copy — to calibrate. Your ears drift; references are the anchor.",
+ why:"'It sounded good yesterday and bad today' — that's ear drift, and referencing is the antidote. Non-negotiable habit for self-taught producers.",
+ unlocks:["eq","loudness"]},
+
+// ---- FINISHING (bottom-right) ----
+{id:"loudness", c:"finish", x:1060, y:620, label:"limiting & loudness",
+ blurb:"Getting a track competitively loud without crushing it: limiter basics, LUFS as a rough ruler, why loudness comes from the mix (density, saturation) more than the limiter.",
+ why:"Quiet-next-to-Spotify is the fastest way for a good song to feel amateur. This is a small skill with outsized perception impact.",
+ unlocks:["export"]},
+{id:"export", c:"finish", x:980, y:720, label:"bounce, version & log",
+ blurb:"Clean exports (format, sample rate, no clipping), versioning your mixes (v1, v2…), and keeping a mix log of what you changed and why. Boring. Powerful.",
+ why:"The mix log is how experimenting becomes learning — otherwise you rediscover the same lesson every month.",
+ unlocks:["release"]},
+{id:"release", c:"finish", x:870, y:800, label:"finish & release",
+ blurb:"Actually putting songs out: calling them done, cover art, distribution, repeat. Finishing is a skill you train separately from making.",
+ why:"Ten finished 7/10 songs teach you more (and build more) than one eternal 9/10 draft. Volume is the real course.",
+ unlocks:[]},
+];
+
+const EDGES = [
+["workflow","piano-roll"],["workflow","playlist"],
+["piano-roll","melody-vibes"],["piano-roll","drums-groove"],["piano-roll","808s"],
+["playlist","structure"],
+["mixer-routing","buses"],["mixer-routing","sidechain"],
+["automation","vocal-fx"],["automation","structure"],
+["presets-design","sound-selection"],
+["sound-selection","layering"],["sound-selection","deconstruction"],
+["layering","eq"],["layering","width"],
+["drums-groove","sidechain"],["drums-groove","structure"],
+["808s","sidechain"],["808s","melody-vibes"],["808s","eq"],
+["melody-vibes","structure"],["melody-vibes","tuning"],
+["gain-staging","compression"],["gain-staging","eq"],
+["mic-performance","comping"],["mic-performance","stacks"],
+["comping","stacks"],
+["tuning","vocal-fx"],
+["stacks","width"],["stacks","eq"],
+["adlibs","vocal-fx"],["adlibs","width"],
+["vocal-fx","space"],
+["eq","space"],["eq","compression"],
+["compression","saturation"],["compression","sidechain"],
+["saturation","loudness"],
+["space","buses"],["space","width"],
+["sidechain","buses"],
+["buses","loudness"],
+["deconstruction","structure"],["deconstruction","referencing"],
+["referencing","eq"],["referencing","loudness"],
+["width","loudness"],
+["loudness","export"],["export","release"],["structure","release"],
+];
+
+const REGIONS = [
+ {name:"SOUND", x:250, y:60, color:CLUSTERS.sound.color},
+ {name:"EARS", x:790, y:70, color:CLUSTERS.ears.color},
+ {name:"DAW CORE", x:180, y:330, color:CLUSTERS.daw.color},
+ {name:"BEATMAKING", x:590, y:120, color:CLUSTERS.beat.color},
+ {name:"MIXING", x:1010, y:240, color:CLUSTERS.mix.color},
+ {name:"RECORDING", x:300, y:670, color:CLUSTERS.rec.color},
+ {name:"VOCALS", x:680, y:520, color:CLUSTERS.vox.color},
+ {name:"FINISHING", x:1050, y:780, color:CLUSTERS.finish.color},
+];
+
+const STARTERS = ["piano-roll","drums-groove","808s","sound-selection","structure"];
+const STATE_LABELS = ["not yet","exploring","lit"];
+
+let states = {};
+NODES.forEach(n => states[n.id] = 0);
+let selected = null;
+
+const svg = document.getElementById("map");
+const nodeById = {};
+NODES.forEach(n => nodeById[n.id] = n);
+
+function build(){
+  const NS = "http://www.w3.org/2000/svg";
+  // edges first
+  EDGES.forEach(([a,b],i)=>{
+    const A=nodeById[a],B=nodeById[b];
+    const path=document.createElementNS(NS,"path");
+    const mx=(A.x+B.x)/2, my=(A.y+B.y)/2;
+    const dx=B.x-A.x, dy=B.y-A.y;
+    const cx=mx-dy*0.12, cy=my+dx*0.12;
+    path.setAttribute("d",`M ${A.x} ${A.y} Q ${cx} ${cy} ${B.x} ${B.y}`);
+    path.setAttribute("class","edge");
+    path.dataset.a=a; path.dataset.b=b;
+    svg.appendChild(path);
+  });
+  // region labels
+  REGIONS.forEach(r=>{
+    const t=document.createElementNS(NS,"text");
+    t.setAttribute("x",r.x); t.setAttribute("y",r.y);
+    t.setAttribute("class","region-label");
+    t.setAttribute("fill",r.color);
+    t.setAttribute("text-anchor","middle");
+    t.textContent=r.name;
+    svg.appendChild(t);
+  });
+  // nodes
+  NODES.forEach(n=>{
+    const g=document.createElementNS(NS,"g");
+    g.setAttribute("class","node");
+    g.dataset.id=n.id;
+    const color=CLUSTERS[n.c].color;
+
+    const halo=document.createElementNS(NS,"circle");
+    halo.setAttribute("cx",n.x); halo.setAttribute("cy",n.y); halo.setAttribute("r",22);
+    halo.setAttribute("fill","transparent");
+    g.appendChild(halo);
+
+    const core=document.createElementNS(NS,"circle");
+    core.setAttribute("class","core");
+    core.setAttribute("cx",n.x); core.setAttribute("cy",n.y); core.setAttribute("r",9);
+    core.setAttribute("stroke",color); core.setAttribute("stroke-width","1.5");
+    g.appendChild(core);
+
+    const half=document.createElementNS(NS,"path");
+    half.setAttribute("class","half");
+    half.setAttribute("d",`M ${n.x} ${n.y-9} A 9 9 0 0 0 ${n.x} ${n.y+9} Z`);
+    half.setAttribute("fill",color);
+    g.appendChild(half);
+
+    const t=document.createElementNS(NS,"text");
+    t.setAttribute("x",n.x); t.setAttribute("y",n.y+26);
+    t.setAttribute("text-anchor","middle");
+    t.textContent=n.label;
+    g.appendChild(t);
+
+    g.addEventListener("click",()=>select(n.id));
+    svg.appendChild(g);
+  });
+  document.getElementById("totalCount").textContent = NODES.length;
+  paintAll();
+}
+
+function paintNode(id){
+  const g=svg.querySelector(`.node[data-id="${id}"]`);
+  const n=nodeById[id], color=CLUSTERS[n.c].color, s=states[id];
+  const core=g.querySelector(".core"), half=g.querySelector(".half");
+  half.style.display = s===1 ? "" : "none";
+  if(s===2){
+    core.setAttribute("fill",color);
+    core.style.filter=`drop-shadow(0 0 6px ${color})`;
+  } else {
+    core.setAttribute("fill", s===1 ? "transparent" : "#0a0e12");
+    core.style.filter="";
+  }
+}
+
+function paintAll(){
+  NODES.forEach(n=>paintNode(n.id));
+  const lit=NODES.filter(n=>states[n.id]===2).length;
+  document.getElementById("litCount").textContent=lit;
+  document.getElementById("codeField").value=exportCode();
+}
+
+function select(id){
+  selected=id;
+  svg.querySelectorAll(".node").forEach(g=>{
+    g.classList.toggle("selected",g.dataset.id===id);
+    g.classList.remove("dim");
+  });
+  const connected=new Set([id]);
+  svg.querySelectorAll(".edge").forEach(e=>{
+    const hit=e.dataset.a===id||e.dataset.b===id;
+    e.classList.toggle("lit",hit);
+    e.classList.toggle("dim",!hit);
+    if(hit){connected.add(e.dataset.a);connected.add(e.dataset.b);}
+  });
+  svg.querySelectorAll(".node").forEach(g=>{
+    if(!connected.has(g.dataset.id)) g.classList.add("dim");
+  });
+  renderPanel(id);
+  document.getElementById("panel").classList.add("open");
+}
+
+function deselect(){
+  selected=null;
+  document.getElementById("panel").classList.remove("open");
+  svg.querySelectorAll(".edge").forEach(e=>e.classList.remove("lit","dim"));
+  svg.querySelectorAll(".node").forEach(g=>g.classList.remove("dim","selected"));
+}
+
+function renderPanel(id){
+  const n=nodeById[id], color=CLUSTERS[n.c].color;
+  const inner=document.getElementById("panelInner");
+  const unlockChips=n.unlocks.map(u=>`<span class="chip" data-jump="${u}">${nodeById[u].label} →</span>`).join("");
+  const inbound=EDGES.filter(([a,b])=>b===id||a===id)
+    .map(([a,b])=>a===id?b:a)
+    .filter(x=>!n.unlocks.includes(x));
+  const relatedChips=inbound.map(u=>`<span class="chip" data-jump="${u}">${nodeById[u].label}</span>`).join("");
+  inner.innerHTML=`
+    <div class="p-cluster" style="color:${color}">${CLUSTERS[n.c].name}</div>
+    <div class="p-title">${n.label}</div>
+    <div class="p-blurb">${n.blurb}</div>
+    <div class="p-why"><b>why it hits //</b> ${n.why}</div>
+    <div class="p-section">WHERE YOU'RE AT</div>
+    <div class="states">
+      ${STATE_LABELS.map((l,i)=>`<button class="state-btn s${i} ${states[id]===i?"active":""}" data-state="${i}">${l}</button>`).join("")}
+    </div>
+    ${n.unlocks.length?`<div class="p-section">UNLOCKS</div><div class="chips">${unlockChips}</div>`:""}
+    ${inbound.length?`<div class="p-section">CONNECTED</div><div class="chips">${relatedChips}</div>`:""}
+  `;
+  inner.querySelectorAll(".state-btn").forEach(b=>{
+    b.addEventListener("click",()=>{
+      states[id]=parseInt(b.dataset.state);
+      paintNode(id); paintAll(); renderPanel(id);
+    });
+  });
+  inner.querySelectorAll(".chip").forEach(ch=>{
+    ch.addEventListener("click",()=>select(ch.dataset.jump));
+  });
+}
+
+// starter chips
+const sc=document.getElementById("starterChips");
+STARTERS.forEach(s=>{
+  const el=document.createElement("span");
+  el.className="chip"; el.textContent=nodeById[s].label;
+  el.addEventListener("click",()=>select(s));
+  sc.appendChild(el);
+});
+
+// save / load
+function exportCode(){
+  return "jd3-"+NODES.map(n=>states[n.id]).join("");
+}
+function importCode(code){
+  const m=(code||"").trim().match(/^jd3-([012]+)$/);
+  if(!m||m[1].length!==NODES.length) return false;
+  NODES.forEach((n,i)=>states[n.id]=parseInt(m[1][i]));
+  paintAll();
+  if(selected) renderPanel(selected);
+  return true;
+}
+document.getElementById("copyBtn").addEventListener("click",async()=>{
+  const f=document.getElementById("codeField");
+  f.value=exportCode(); f.select();
+  try{ await navigator.clipboard.writeText(f.value);
+    document.getElementById("slMsg").textContent="copied. stash it somewhere.";
+  }catch(e){
+    document.execCommand && document.execCommand("copy");
+    document.getElementById("slMsg").textContent="copied (select-all fallback).";
+  }
+  setTimeout(()=>document.getElementById("slMsg").textContent="",2500);
+});
+document.getElementById("loadBtn").addEventListener("click",()=>{
+  const ok=importCode(document.getElementById("codeField").value);
+  document.getElementById("slMsg").textContent = ok ? "progress loaded." : "hmm — that code doesn't match this map version.";
+  setTimeout(()=>document.getElementById("slMsg").textContent="",2500);
+});
+
+document.getElementById("closeBtn").addEventListener("click",deselect);
+document.addEventListener("keydown",e=>{if(e.key==="Escape")deselect();});
+
+build();
+</script>
+</body>
+</html>
